@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from app.config import MIN_SCORE, TOP_K
-from app.llm import answer_question, translate_to_english
+from app.llm import answer_question, translate_to_language
 from app.prompts import NO_ANSWER
 from app.retrieval import Retriever
 from app.schemas import AskRequest, AskResponse, Source
@@ -42,16 +42,16 @@ def ask(req: AskRequest):
     question = req.question.strip()
     lang = detect_language(question)
     queries = [question]
+    target_language = "en" if lang == "he" else "he"
 
-    # Hebrew questions can ask about facts written only in English. Adding the
-    # English translation to the search gives those facts a fair retrieval chance.
-    if lang == "he":
-        try:
-            translated = translate_to_english(question)
-            if translated and translated != question:
-                queries.append(translated)
-        except Exception:
-            log.exception("Query translation failed; searching the original query only")
+    # The store's facts may be documented in the other language. Adding a translation
+    # gives both language versions a chance to contribute retrieval candidates.
+    try:
+        translated = translate_to_language(question, target_language)
+        if translated and translated != question:
+            queries.append(translated)
+    except Exception:
+        log.exception("Query translation failed; searching the original query only")
 
     hits = state["retriever"].search_many(queries, TOP_K)
 

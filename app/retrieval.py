@@ -20,15 +20,35 @@ class Retriever:
         return self.search_many([query], k)
 
     def search_many(self, queries: list[str], k: int) -> list[dict]:
-        # e5 models expect the "query: " prefix. A Hebrew query and its English
-        # translation are averaged into one query vector, so the search cannot be
-        # dominated by chunks written only in the question's language.
+        # e5 models expect the "query: " prefix. The original question and its
+        # translation are searched as separate lanes. Taking candidates alternately
+        # from each lane prevents a short question's language from crowding all
+        # relevant cross-language passages out of the top k.
+        unique_queries: list[str] = []
+        for query in queries:
+            if query and query not in unique_queries:
+                unique_queries.append(query)
+        if not unique_queries:
+            return []
+
         vectors = self.model.encode(
-            [f"query: {query}" for query in queries],
+            [f"query: {query}" for query in unique_queries],
             normalize_embeddings=True,
         )
-        q = np.mean(vectors, axis=0)
-        q = q / np.linalg.norm(q)
-        scores = self.vectors @ q
-        top = np.argsort(-scores)[:k]
-        return [{**self.chunks[i], "score": float(scores[i])} for i in top]
+        scores = self.vectors @ vectors.T
+        ranked = [np.argsort(-scores[:, lane]) for lane in range(len(unique_queries))]
+
+        hits: list[dict] = []
+        seen: set[int] = set()
+        for rank in range(k):
+            for lane, indices in enumerate(ranked):
+                if rank >= len(indices):
+                    continue
+                index = int(indices[rank])
+                if index in seen:
+                    continue
+                seen.add(index)
+                hits.append({**self.chunks[index], "score": float(scores[index, lane])})
+                if len(hits) == k:
+                    return hits
+        return hits

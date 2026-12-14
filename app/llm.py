@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 
 from app.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT_SECONDS
-from app.prompts import SYSTEM_PROMPT, TRANSLATION_SYSTEM_PROMPT, build_user_prompt
+from app.prompts import SYSTEM_PROMPT, TRANSLATION_SYSTEM_PROMPTS, build_user_prompt
 from app.schemas import LLMAnswer
 
 
@@ -61,11 +61,14 @@ def answer_question(question: str, passages: list[dict]) -> LLMAnswer:
     return LLMAnswer(**json.loads(content))
 
 
-def translate_to_english(text: str) -> str:
-    """Translate a query only when it helps cross-language retrieval."""
+def translate_to_language(text: str, language: str) -> str:
+    """Translate a query between English and Hebrew to improve cross-language retrieval."""
+    system_prompt = TRANSLATION_SYSTEM_PROMPTS.get(language)
+    if not system_prompt:
+        return ""
     content = _chat(
         [
-            {"role": "system", "content": TRANSLATION_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": text},
         ],
         json_mode=False,
