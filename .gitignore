@@ -3,3 +3,9 @@
 __pycache__/
 .pytest_cache/
 index/
+.fresh-clone/
+.claude/
+AGENTS.md
+CLAUDE.md
+kit/
+prompts/
