@@ -8,8 +8,8 @@ so instead of guessing.
 ## Setup and run
 
 Python 3.10+ is required; the project was tested with Python 3.12. The embedding
-model runs locally on CPU. The answer model is called through a MixRoute
-API key.
+model runs locally on CPU. The answer model is called through any OpenAI-compatible
+chat API.
 
 ### Windows PowerShell
 
@@ -18,7 +18,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
-notepad .env                 # paste your MixRoute key into LLM_API_KEY
+notepad .env                 # add your OpenAI-compatible API key
 python -m app.ingest         # first run downloads the embedding model
 uvicorn app.main:app --port 8000
 ```
@@ -39,7 +39,7 @@ Invoke-RestMethod http://127.0.0.1:8000/ask -Method Post `
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # paste your MixRoute key into LLM_API_KEY
+cp .env.example .env          # add your OpenAI-compatible API key
 python -m app.ingest          # first run downloads the embedding model
 uvicorn app.main:app --port 8000
 ```
@@ -86,9 +86,10 @@ python -m scripts.eval eval/extra_questions.json
 - **Vector store:** plain NumPy cosine search over 90 chunks. A vector database
   would add installation and configuration work without improving search at this
   corpus size.
-- **LLM:** MixRoute `gpt-5-mini` through an OpenAI-compatible chat endpoint. The
-  model returns JSON containing `answerable`, `answer`, and `source_ids`, and
-  Pydantic validates the result. Provider details are confined to `app/llm.py`.
+- **LLM:** An OpenAI-compatible chat API, configurable through environment
+  variables. The model returns JSON containing `answerable`, `answer`, and
+  `source_ids`, and Pydantic validates the result. Provider details are confined
+  to `app/llm.py`.
 - **Chunking:** split by heading hierarchy, keeping a section whole when it fits
   (800 characters) and splitting on the next heading level otherwise. Every chunk
   starts with its heading path, for example `Shipping Policy > Delivery inside
