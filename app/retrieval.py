@@ -20,12 +20,15 @@ class Retriever:
         return self.search_many([query], k)
 
     def search_many(self, queries: list[str], k: int) -> list[dict]:
-        # e5 models expect the "query: " prefix. Taking the maximum score for each
-        # chunk lets one original-language query and its English translation compete
-        # without letting either one crowd out the other's best evidence.
-        scores = np.zeros(len(self.chunks), dtype=np.float32)
-        for query in queries:
-            q = self.model.encode([f"query: {query}"], normalize_embeddings=True)[0]
-            scores = np.maximum(scores, self.vectors @ q)
+        # e5 models expect the "query: " prefix. A Hebrew query and its English
+        # translation are averaged into one query vector, so the search cannot be
+        # dominated by chunks written only in the question's language.
+        vectors = self.model.encode(
+            [f"query: {query}" for query in queries],
+            normalize_embeddings=True,
+        )
+        q = np.mean(vectors, axis=0)
+        q = q / np.linalg.norm(q)
+        scores = self.vectors @ q
         top = np.argsort(-scores)[:k]
         return [{**self.chunks[i], "score": float(scores[i])} for i in top]
