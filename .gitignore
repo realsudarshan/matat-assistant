@@ -5,6 +5,7 @@ __pycache__/
 index/
 .fresh-clone/
 .claude/
+.ccode/
 AGENTS.md
 CLAUDE.md
 kit/
