@@ -16,10 +16,13 @@ from fastapi.testclient import TestClient
 from app.config import ROOT
 from app.main import app
 
+sys.stdout.reconfigure(encoding="utf-8")
+
 
 def main() -> None:
     path = sys.argv[1] if len(sys.argv) > 1 else ROOT / "eval" / "questions.json"
-    questions = json.loads(open(path, encoding="utf-8").read())
+    with open(path, encoding="utf-8") as f:
+        questions = json.load(f)
     score = 0
     with TestClient(app) as client:
         for q in questions:
