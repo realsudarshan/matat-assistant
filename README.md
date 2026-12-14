@@ -8,7 +8,7 @@ so instead of guessing.
 ## Setup and run
 
 Python 3.10+ is required; the project was tested with Python 3.12. The embedding
-model runs locally on CPU. The answer model is called through a free MixRoute
+model runs locally on CPU. The answer model is called through a MixRoute
 API key.
 
 ### Windows PowerShell
@@ -127,23 +127,51 @@ the `פיקדון` rental-deposit section.
 
 ## Limitations
 
-- Cross-language retrieval depends on an LLM translation call, so every request
-  currently makes two model calls: translation plus answer. If translation fails,
-  retrieval falls back to the original query instead of failing the request.
-- Very short, ambiguous queries can retrieve the wrong synonym. The extended
-  evaluation records one such failure (`deposit?`); the system refuses rather than
-  guessing, but the expected source is not surfaced.
-- A single answer-model request can cite multiple chunks from the same document.
-  The five-source limit is enforced, but passages are not deduplicated by
-  document.
-- `MIN_SCORE=0` intentionally lets every retrieved passage through to the model,
-  so answer refusal is handled by the prompt and response schema rather than by a
-  similarity threshold.
-- The index is local and must be rebuilt after changing `data/`, chunk size, or
-  the embedding model: `python -m app.ingest`.
+- Cross-language retrieval depends on the answer LLM, so each request currently
+  makes two model calls: query translation and grounded answer generation. If
+  translation fails, retrieval falls back to the original query rather than
+  returning an error.
+- Very short or vague questions can retrieve the wrong synonym. In the extended
+  evaluation, `deposit?` sometimes translates to `הפקדה` instead of the document's
+  `פיקדון`, so the expected rental section is missed. The system refuses instead
+  of guessing, but it does not answer that case correctly.
+- A response can cite multiple chunks from the same document. The API enforces the
+  five-source limit, but does not deduplicate sources by document name.
+- `MIN_SCORE=0` deliberately leaves answerability to the LLM. The near-miss product
+  questions prove that a cosine threshold cannot reliably distinguish "mentions the
+  product" from "states the requested price."
+- Local models are configurable through an OpenAI-compatible endpoint, but smaller
+  models are less reliable at preserving the JSON schema and refusing unsupported
+  questions.
+- Hosted APIs add availability and usage limits. The project therefore keeps the
+  document embeddings, chunking, and vector search entirely local.
+- The index is stored on disk and must be rebuilt after changing `data/`, chunk size,
+  or the embedding model with `python -m app.ingest`.
 
 ## Decision log
-TODO (write in your own words): three decisions, and one thing you tried that did not work.
+
+1. **Separate retrieval lanes for English and Hebrew.** A single multilingual query did not consistently retrieve relevant documents across both languages. After experimenting with translated queries and vector averaging, I settled on two independent retrieval lanes with alternating results to prevent one language from dominating the candidate pool.
+
+2. **LLM-based answerability instead of similarity thresholds.** Similarity scores measure relevance, not whether a passage contains the requested fact. I chose to let the LLM verify the retrieved evidence before answering, allowing the assistant to refuse unsupported questions rather than guess.
+
+3. **Provider-independent LLM integration.** I replaced the provider-specific Gemini SDK with a standard OpenAI-compatible HTTP client. Model, API URL, and credentials are configurable through environment variables, making the application easier to switch between compatible providers.
+
+4. **Heading-aware chunking.** Instead of arbitrary fixed-size text splitting, I followed the Markdown heading hierarchy and preserved parent headings in each chunk. This keeps facts connected to their relevant policies, categories, and conditions.
+
+5. **Local embeddings and lightweight vector search.** I chose `intfloat/multilingual-e5-base` for local English–Hebrew semantic search. For retrieval, I used NumPy cosine similarity instead of FAISS, Chroma, Qdrant, or LlamaIndex. With only 90 chunks, exhaustive vector comparison is sufficient without additional infrastructure or dependencies.
+
+6. **Layered evaluation.** I separated API, chunking, retrieval, and end-to-end tests to identify problems at different stages. An additional evaluation set covers cross-language questions, conditional facts, unsupported answers, vague queries, and prompt injection.
+
+**What I tried that did not work.**
+
+- **Multilingual retrieval:** Initially, I relied on a single query vector, assuming the multilingual embedding model would retrieve relevant English and Hebrew passages equally well. However, Hebrew questions sometimes failed to retrieve answers stored in English documents. I experimented with translated queries, combining query vectors, and increasing the candidate pool. These approaches improved retrieval but did not fully solve the ranking imbalance. Eventually, I implemented two separate retrieval lanes that alternate between the original and translated queries, ensuring both languages get a fair chance to contribute relevant passages.
+
+- **LLM provider integration:** I initially used Google's Gemini SDK, but encountered a model retirement issue and later free-tier API quota exhaustion during extended evaluation. I replaced the provider-specific integration with a standard OpenAI-compatible HTTP client. This made the LLM configuration independent of a particular provider and easier to switch in the future.
+
+- **Windows encoding:** During evaluation, Hebrew answers caused a Unicode encoding error in Windows PowerShell, even though the API response itself was correct. I fixed this by explicitly configuring UTF-8 output and file reading in the evaluation script.
+
 
 ## Time spent
-TODO hours
+
+About 5 hours in 1 day, including environment setup, chunking and retrieval debugging,
+evaluation, hardening, documentation, etc.
