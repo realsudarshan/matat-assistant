@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help-Centre Assistant</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1a1d23; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --user:#e8f0fe; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12141a; --card:#1b1e26; --ink:#e8eaf0; --muted:#9aa1b0; --line:#2b2f3a; --accent:#6ea0ff; --user:#22304d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); background:var(--card); font-weight:600; }
+  header small { color:var(--muted); font-weight:400; margin-inline-start:8px; }
+  #chat { flex:1; overflow-y:auto; padding:20px; max-width:760px; width:100%; margin:0 auto; }
+  .msg { margin-bottom:16px; padding:12px 14px; border-radius:12px; background:var(--card); border:1px solid var(--line); line-height:1.55; white-space:pre-wrap; }
+  .msg.user { background:var(--user); border-color:transparent; }
+  .msg.error { border-color:#dc2626; color:#dc2626; }
+  .meta { margin-top:10px; font-size:13px; color:var(--muted); white-space:normal; }
+  details { margin-top:8px; }
+  summary { cursor:pointer; }
+  .src { margin-top:6px; padding:8px; border:1px solid var(--line); border-radius:8px; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px; background:var(--line); font-size:11px; margin-inline-end:6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:6px 12px; border-radius:999px; cursor:pointer; font-size:14px; }
+  .chip:hover { border-color:var(--accent); }
+  form { display:flex; gap:8px; padding:14px 20px; border-top:1px solid var(--line); background:var(--card); }
+  form > div { display:flex; gap:8px; max-width:760px; width:100%; margin:0 auto; }
+  input { flex:1; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font-size:16px; }
+  button.send { padding:0 20px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+</style>
+</head>
+<body>
+<header>Help-Centre Assistant <small>Ask in English or עברית</small></header>
+<div id="chat">
+  <div class="chips" id="chips"></div>
+</div>
+<form id="form"><div>
+  <input id="q" dir="auto" maxlength="1000" placeholder="Ask a question… / שאלו שאלה…" autocomplete="off" required>
+  <button class="send" id="send" type="submit">Send</button>
+</div></form>
+
+<script>
+// Edit these once you have read the real docs.
+const EXAMPLES = [
+  "How much does standard delivery cost?",
+  "כמה עולה להשכיר אוהל זוגי ליום?",
+  "How much does it cost to replace a zipper at the repair lab?"
+];
+
+const chat = document.getElementById("chat");
+const form = document.getElementById("form");
+const input = document.getElementById("q");
+const send = document.getElementById("send");
+const chips = document.getElementById("chips");
+
+EXAMPLES.forEach(text => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "chip"; b.textContent = text; b.dir = "auto";
+  b.onclick = () => { input.value = text; form.requestSubmit(); };
+  chips.appendChild(b);
+});
+
+function addMsg(text, cls) {
+  const el = document.createElement("div");
+  el.className = "msg " + (cls || "");
+  el.dir = "auto";            // browser picks RTL/LTR per message
+  el.textContent = text;      // textContent: never inject model output as HTML
+  chat.appendChild(el);
+  chat.scrollTop = chat.scrollHeight;
+  return el;
+}
+
+function addSources(msgEl, sources, answerable) {
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  if (!answerable) {
+    const b = document.createElement("span");
+    b.className = "badge";
+    b.textContent = "Not in the documents";
+    meta.appendChild(b);
+  }
+  if (sources.length) {
+    const d = document.createElement("details");
+    const s = document.createElement("summary");
+    s.textContent = `Sources (${sources.length})`;
+    d.appendChild(s);
+    sources.forEach((src, i) => {
+      const row = document.createElement("div");
+      row.className = "src";
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = `${i + 1}. ${src.document}`;
+      const passage = document.createElement("div");
+      passage.dir = "auto";
+      passage.style.marginTop = "6px";
+      passage.style.whiteSpace = "pre-wrap";
+      passage.textContent = src.passage;
+      row.appendChild(badge);
+      row.appendChild(passage);
+      d.appendChild(row);
+    });
+    meta.appendChild(d);
+  }
+  if (meta.childNodes.length) msgEl.appendChild(meta);
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const question = input.value.trim();
+  if (!question) return;
+  chips.remove();
+  addMsg(question, "user");
+  input.value = "";
+  send.disabled = input.disabled = true;
+  const pending = addMsg("…");
+  try {
+    const res = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const data = await res.json();
+    pending.textContent = data.answer;
+    addSources(pending, data.sources, data.answerable);
+  } catch (err) {
+    pending.textContent = "Something went wrong: " + err.message;
+    pending.classList.add("error");
+  } finally {
+    send.disabled = input.disabled = false;
+    input.focus();
+    chat.scrollTop = chat.scrollHeight;
+  }
+});
+</script>
+</body>
+</html>
