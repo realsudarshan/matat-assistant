@@ -10,8 +10,8 @@ DATA_DIR = ROOT / "data"
 INDEX_DIR = ROOT / "index"
 
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.mixroute.ai/v1")
-LLM_API_KEY = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY", "")
-LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL", "gpt-5-mini")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-5-mini")
 LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-base")
 TOP_K = int(os.getenv("TOP_K", "8"))
