@@ -1,34 +1,73 @@
+"""Call the configured OpenAI-compatible chat API."""
+
 import json
 import time
+import urllib.error
+import urllib.request
 
-from app.config import GEMINI_API_KEY, GEMINI_MODEL
-from app.prompts import SYSTEM_PROMPT, build_user_prompt
+from app.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT_SECONDS
+from app.prompts import SYSTEM_PROMPT, TRANSLATION_SYSTEM_PROMPT, build_user_prompt
 from app.schemas import LLMAnswer
 
 
-def answer_question(question: str, passages: list[dict]) -> LLMAnswer:
-    """Swap this function to change LLM provider; nothing else depends on it."""
-    from google import genai
-    from google.genai import types
+def _chat(messages: list[dict], json_mode: bool) -> str:
+    """Send one chat request and return the assistant's message text."""
+    if not LLM_API_KEY:
+        raise RuntimeError("LLM_API_KEY is not set")
 
-    if not GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY is not set")
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
-        temperature=0,
-        response_mime_type="application/json",
-        response_schema=LLMAnswer,
-    )
-    prompt = build_user_prompt(question, passages)
+    endpoint = LLM_BASE_URL.rstrip("/") + "/chat/completions"
+    payload = {"model": LLM_MODEL, "messages": messages}
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    last_error: Exception | None = None
 
-    for attempt in range(3):  # free tiers rate-limit; retry briefly
+    for attempt in range(3):
+        request = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={
+                "Authorization": f"Bearer {LLM_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
         try:
-            response = client.models.generate_content(
-                model=GEMINI_MODEL, contents=prompt, config=config
-            )
-            return LLMAnswer(**json.loads(response.text))
-        except Exception:
-            if attempt == 2:
-                raise
+            with urllib.request.urlopen(request, timeout=LLM_TIMEOUT_SECONDS) as response:
+                return json.load(response)["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+            last_error = RuntimeError(f"LLM request failed with HTTP {exc.code}: {detail}")
+            if exc.code not in {408, 429, 500, 502, 503, 504}:
+                raise last_error from exc
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            last_error = exc
+
+        if attempt < 2:
             time.sleep(2**attempt)
+
+    raise last_error or RuntimeError("LLM request failed")
+
+
+def answer_question(question: str, passages: list[dict]) -> LLMAnswer:
+    """Ask for a structured answer; only this module depends on the provider."""
+    content = _chat(
+        [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": build_user_prompt(question, passages)},
+        ],
+        json_mode=True,
+    )
+    return LLMAnswer(**json.loads(content))
+
+
+def translate_to_english(text: str) -> str:
+    """Translate a query only when it helps cross-language retrieval."""
+    content = _chat(
+        [
+            {"role": "system", "content": TRANSLATION_SYSTEM_PROMPT},
+            {"role": "user", "content": text},
+        ],
+        json_mode=False,
+    )
+    return content.strip().splitlines()[0].strip() if content.strip() else ""

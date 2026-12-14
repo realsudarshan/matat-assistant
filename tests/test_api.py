@@ -17,6 +17,9 @@ class FakeRetriever:
     def search(self, query, k):
         return HITS[:k]
 
+    def search_many(self, queries, k):
+        return HITS[:k]
+
 
 @pytest.fixture
 def client(monkeypatch):

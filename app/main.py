@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from app.config import MIN_SCORE, TOP_K
-from app.llm import answer_question
+from app.llm import answer_question, translate_to_english
 from app.prompts import NO_ANSWER
 from app.retrieval import Retriever
 from app.schemas import AskRequest, AskResponse, Source
@@ -41,7 +41,19 @@ def health():
 def ask(req: AskRequest):
     question = req.question.strip()
     lang = detect_language(question)
-    hits = state["retriever"].search(question, TOP_K)
+    queries = [question]
+
+    # Hebrew questions can ask about facts written only in English. Adding the
+    # English translation to the search gives those facts a fair retrieval chance.
+    if lang == "he":
+        try:
+            translated = translate_to_english(question)
+            if translated and translated != question:
+                queries.append(translated)
+        except Exception:
+            log.exception("Query translation failed; searching the original query only")
+
+    hits = state["retriever"].search_many(queries, TOP_K)
 
     # Nothing relevant retrieved: refuse without calling the LLM.
     if not hits or hits[0]["score"] < MIN_SCORE:
