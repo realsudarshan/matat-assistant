@@ -56,3 +56,22 @@ def test_invalid_citation_ids_fall_back_to_top_hits(client, monkeypatch):
 
 def test_empty_question_rejected(client):
     assert client.post("/ask", json={"question": ""}).status_code == 422
+
+
+def test_whitespace_question_rejected(client):
+    assert client.post("/ask", json={"question": "   \n  "}).status_code == 422
+
+
+def test_translation_failure_falls_back_to_original_query(client, monkeypatch):
+    def fail_translation(*args, **kwargs):
+        raise RuntimeError("translation unavailable")
+
+    monkeypatch.setattr(main, "translate_to_language", fail_translation)
+    monkeypatch.setattr(
+        main,
+        "answer_question",
+        lambda q, p: LLMAnswer(answerable=True, answer="25 NIS", source_ids=[1]),
+    )
+    response = client.post("/ask", json={"question": "כמה עולה משלוח?"})
+    assert response.status_code == 200
+    assert response.json()["answer"] == "25 NIS"

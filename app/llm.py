@@ -51,14 +51,22 @@ def _chat(messages: list[dict], json_mode: bool) -> str:
 
 def answer_question(question: str, passages: list[dict]) -> LLMAnswer:
     """Ask for a structured answer; only this module depends on the provider."""
-    content = _chat(
-        [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_user_prompt(question, passages)},
-        ],
-        json_mode=True,
-    )
-    return LLMAnswer(**json.loads(content))
+    last_error: Exception | None = None
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": build_user_prompt(question, passages)},
+    ]
+
+    for attempt in range(3):
+        try:
+            content = _chat(messages, json_mode=True)
+            return LLMAnswer(**json.loads(content))
+        except ValueError as exc:  # malformed JSON or schema mismatch
+            last_error = exc
+            if attempt < 2:
+                time.sleep(2**attempt)
+
+    raise last_error or RuntimeError("LLM returned an invalid answer")
 
 
 def translate_to_language(text: str, language: str) -> str:
